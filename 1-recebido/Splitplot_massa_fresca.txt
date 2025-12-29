@@ -1,0 +1,240 @@
+##Script de análise splitplot####
+
+##Chamar Dados####
+dados <- campo_1
+
+attach(dados)
+dados
+print(dados)
+
+## ANÁLISE DESCRITIVA ##
+
+summary(massa_fresca)   ## resumo descritivo geral ##
+sd(massa_fresca)        ## desvio padrão geral ##
+var(massa_fresca)        ## variância geral ##
+
+(sd(massa_fresca)/mean(massa_fresca))*100 ##coeficiente de variação##
+
+boxplot(massa_fresca ~ factorA, xlab = "Cobertura", ylab = "massa_fresca")
+
+boxplot(massa_fresca ~ factorB, xlab = "Tratamento", ylab = "massa_fresca")
+
+boxplot(massa_fresca ~ bloco, xlab = "Bloco", ylab = "massa_fresca")
+
+hist(massa_fresca)
+
+
+
+
+
+###TESTE HOMOCEDASTICIDADE - HARTLEY####
+
+library(agricolae)
+
+
+# Criar o fator de tratamentos
+trat <- interaction(dados$factorA, dados$factorB)
+
+# Aplicar o teste
+
+hartley.test(massa_fresca ~ trat, dados, size = "mean")
+
+# Teste de Bartlett usando fórmula
+
+
+bartlett.test(massa_fresca ~ trat, data = dados)
+
+
+## Teste de levene ##
+library(car)
+
+
+# Criar fator de interação se for parcelas subdivididas
+trat <- interaction(dados$factorA, dados$factorB)
+
+# Teste de Levene (usando mediana)
+resultado <- leveneTest(dados$massa_fresca ~ trat, center = median)
+resultado
+
+
+
+
+# Sintaxe básica usando fórmula
+leveneTest(massa_fresca ~ trat, data = dados)
+
+
+### TESTE DE NORMALIDADE - SHAPIRO-WILK###
+
+shapiro.test(massa_fresca)
+
+
+###ANOVA E TESTE DE TUKEY ####
+
+dados <- campo_1
+
+require(ExpDes)
+split2.rbd (factorA, factorB, bloco, massa_fresca, quali = c(TRUE, TRUE), mcomp = "tukey", fac.names = c("cobertura", "tratamento"), sigT = 0.05, sigF = 0.05)
+
+##DUNETT##
+
+##VALOR CRITICO##
+
+# Se ainda não for fator, garanta que sejam
+factorA <- as.factor(factorA)   # ex.: levels = c("sem", "com")
+factorB <- as.factor(factorB)   # ex.: levels = c("sem", "tri1", "tri2")
+bloco   <- as.factor(bloco)
+
+alpha <- 0.05
+
+# Quantidade de níveis
+a <- nlevels(factorA)  # 2
+b <- nlevels(factorB)  # 3
+r <- nlevels(bloco)    # 4
+
+# Graus de liberdade do split-plot
+df_A <- (r - 1) * (a - 1)          # erro do fator principal (A) -> 3
+df_B <-  a * (r - 1) * (b - 1)     # erro do fator secundário (B) -> 12
+
+# Nº de comparações de Dunnett (tratamentos vs controle)
+kA <- a - 1   # 1 comparação para A
+kB <- b - 1   # 2 comparações para B
+
+# Valor crítico de Dunnett (aprox) usando Tukey / sqrt(2)
+# nmeans = k + 1 (controle + k tratamentos)
+crit_A <- qtukey(p = 1 - alpha, nmeans = kA + 1, df = df_A) / sqrt(2)
+crit_B <- qtukey(p = 1 - alpha, nmeans = kB + 1, df = df_B) / sqrt(2)
+
+crit_A; crit_B
+
+# ###TESTE DUNETT###
+res_A <- dunnett_split(factorA, factorB, bloco, massa_fresca_norm, alpha, "principal",  crit_A)
+res_B <- dunnett_split(factorA, factorB, bloco, massa_fresca_norm, alpha, "secundario", crit_B)
+
+res_A
+res_B
+
+
+#########################################################################################
+
+#########################################################################################
+
+
+##TRANSFORMAÇÃO DE DADOS###
+
+##Tranformação de dados###
+
+massa_fresca_norm<-log(massa_fresca)
+massa_fresca_norm
+
+
+####ANALISE DEPOIS DA TRANSFORMAÇÂO####
+
+## ANÁLISE DESCRITIVA ##
+
+summary(massa_fresca_norm)   ## resumo descritivo geral ##
+sd(massa_fresca_norm)        ## desvio padrão geral ##
+var(massa_fresca_norm)        ## variância geral ##
+
+(sd(massa_fresca_norm)/mean(massa_fresca_norm))*100 ##coeficiente de variação##
+
+boxplot(massa_fresca_norm ~ factorA, xlab = "Cobertura", ylab = "massa_fresca_norm")
+
+boxplot(massa_fresca_norm ~ factorB, xlab = "Tratamento", ylab = "massa_fresca_norm")
+
+boxplot(massa_fresca_norm ~ bloco, xlab = "Bloco", ylab = "massa_fresca_norm")
+
+hist(massa_fresca_norm)
+
+
+
+
+
+###TESTE HOMOCEDASTICIDADE - HARTLEY####
+
+library(agricolae)
+
+
+# Criar o fator de tratamentos
+trat <- interaction(dados$factorA, dados$factorB)
+
+# Aplicar o teste
+
+hartley.test(massa_fresca_norm ~ trat, dados, size = "mean")
+
+# Teste de Bartlett usando fórmula
+
+
+bartlett.test(massa_fresca_norm ~ trat, data = dados)
+
+
+## Teste de levene ##
+library(car)
+
+
+# Criar fator de interação se for parcelas subdivididas
+trat <- interaction(dados$factorA, dados$factorB)
+
+# Teste de Levene (usando mediana)
+resultado <- leveneTest(dados$massa_fresca_norm ~ trat, center = median)
+resultado
+
+
+
+
+# Sintaxe básica usando fórmula
+leveneTest(massa_fresca_norm ~ trat, data = dados)
+
+
+### TESTE DE NORMALIDADE - SHAPIRO-WILK###
+
+shapiro.test(massa_fresca_norm)
+
+
+###ANOVA E TESTE DE TUKEY ####
+
+dados <- campo_1
+
+
+require(ExpDes)
+split2.rbd (factorA, factorB, bloco, massa_fresca_norm, quali = c(TRUE, TRUE), mcomp = "tukey", fac.names = c("cobertura", "tratamento"), sigT = 0.05, sigF = 0.05)
+
+
+##DUNETT##
+
+##VALOR CRITICO##
+
+# Se ainda não for fator, garanta que sejam
+factorA <- as.factor(factorA)   # ex.: levels = c("sem", "com")
+factorB <- as.factor(factorB)   # ex.: levels = c("sem", "tri1", "tri2")
+bloco   <- as.factor(bloco)
+
+alpha <- 0.05
+
+# Quantidade de níveis
+a <- nlevels(factorA)  # 2
+b <- nlevels(factorB)  # 3
+r <- nlevels(bloco)    # 4
+
+# Graus de liberdade do split-plot
+df_A <- (r - 1) * (a - 1)          # erro do fator principal (A) -> 3
+df_B <-  a * (r - 1) * (b - 1)     # erro do fator secundário (B) -> 12
+
+# Nº de comparações de Dunnett (tratamentos vs controle)
+kA <- a - 1   # 1 comparação para A
+kB <- b - 1   # 2 comparações para B
+
+# Valor crítico de Dunnett (aprox) usando Tukey / sqrt(2)
+# nmeans = k + 1 (controle + k tratamentos)
+crit_A <- qtukey(p = 1 - alpha, nmeans = kA + 1, df = df_A) / sqrt(2)
+crit_B <- qtukey(p = 1 - alpha, nmeans = kB + 1, df = df_B) / sqrt(2)
+
+crit_A; crit_B
+
+# ###TESTE DUNETT###
+res_A <- dunnett_split(factorA, factorB, bloco, massa_fresca_norm, alpha, "principal",  crit_A)
+res_B <- dunnett_split(factorA, factorB, bloco, massa_fresca_norm, alpha, "secundario", crit_B)
+
+res_A
+res_B
+
+

@@ -1,0 +1,1481 @@
+---
+title: "Análises 'ParSub' - Campo 2"
+subtitle: "Ensaio Jenifer - Mestrado"
+output:
+  word_document:
+    reference_docx: Modelo.docx  # Substitua pelo seu arquivo de referência .docx, se necessário
+    pandoc_args:
+     '--lua-filter=page-break.lua'
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.align = 'center')
+```
+
+```{r}
+
+# ---------------------------
+# Importando dados e caracterização dos fatores
+# ---------------------------
+
+library(readxl)
+df <- read_excel("./0-dados/campo_2.xlsx", 
+                 sheet = "campo_2",
+                 col_names = TRUE)
+
+colnames(df)[1] <- "Cobertura"
+colnames(df)[2] <- "Tricoderma"
+colnames(df)[3] <- "Bloco"
+
+
+library(tidyverse)
+dt <- df
+
+
+dt$Cobertura <- as.factor(dt$Cobertura)
+dt$Tricoderma <- as.factor(dt$Tricoderma)
+dt$Bloco <- as.factor(dt$Bloco)
+
+```
+
+# Resultados
+
+## Desdobrando o que foi significativo
+
+### ANOVAS e testes de média - Variável *altura (cm)*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, altura) %>% 
+  filter(!is.na(altura)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$altura,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(altura ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$altura ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$altura ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
+\newpage
+
+### ANOVAS e testes de média - Variável *nº de folhas*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, n_folhas) %>% 
+  filter(!is.na(n_folhas)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$n_folhas,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(n_folhas ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$n_folhas ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$n_folhas ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
+\newpage
+
+### ANOVAS e testes de média - Variável *massa fresca (g)*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, massa_fresca) %>% 
+  filter(!is.na(massa_fresca)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$massa_fresca,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(massa_fresca ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$massa_fresca ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$massa_fresca ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
+
+\newpage
+
+### ANOVAS e testes de média - Variável *massa seca (g)*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, massa_seca) %>% 
+  filter(!is.na(massa_seca)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$massa_seca,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(massa_seca ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$massa_seca ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$massa_seca ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+# ---------------------------
+# 8) O que fazer se os pressupostos falharem? (snippets úteis)
+# ---------------------------
+
+# (A) Transformação Box-Cox (se normalidade/variâncias falharem)
+# Requer MASS; avalie lambda e re-ajuste a ANAVA
+
+
+
+```
+
+\newpage
+
+#### Repetindo - Variável *massa seca (g)* com transformação.
+
+Tranformei por Box-Cox para verificar se iria conseguir bons resultados. 
+
+Mas infelizmente nao teve resultado satisfatório. 
+
+Alternativa:
+
+- Limpar os dados exluindo extremos.
+- Usar metodologia não paramétrica (tipo teste de Kruskal Wallis).
+
+```{r}
+
+# detach("package:MASS", unload = TRUE)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, massa_seca) %>% 
+  filter(!is.na(massa_seca))
+
+# ---------------------------
+# 2) Box-Cox para avaliar necessidade de transformação
+# ---------------------------
+library(MASS)
+
+aov_fit <- aov(massa_seca ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+bc <- boxcox(aov_fit, lambda = seq(-2, 2, 0.1))   
+lambda_opt <- bc$x[which.max(bc$y)]
+cat("Lambda Box-Cox sugerido:", lambda_opt, "\n")
+
+# # Garantir que a resposta seja positiva
+# if (any(dfanv$massa_seca <= 0)) {
+#   min_val <- min(dfanv$massa_seca)
+#   massa_pos <- dfanv$massa_seca + abs(min_val) + 1e-6
+# } else {
+#   massa_pos <- dfanv$massa_seca
+# }
+# 
+# # Transformar conforme lambda
+# dfanv$massa_seca_bc <- if (abs(lambda_opt) < 1e-6) {
+#   log(massa_pos)
+# } else {
+#   (massa_pos^lambda_opt - 1) / lambda_opt
+# }
+# Garante que a resposta seja positiva antes de ajustar o modelo
+
+if (any(dfanv$massa_seca <= 0)) {
+  min_val <- min(dfanv$massa_seca, na.rm = TRUE)
+  dfanv$massa_seca_pos <- dfanv$massa_seca + abs(min_val) + 1e-6
+} else {
+  dfanv$massa_seca_pos <- dfanv$massa_seca
+}
+
+# Ajusta o modelo com a resposta já corrigida
+aov_fit <- aov(massa_seca_pos ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Roda Box-Cox (com MASS:: para não conflitar com dplyr)
+bc <- MASS::boxcox(aov_fit, lambda = seq(-2, 2, 0.1))   
+
+# Captura lambda ótimo
+lambda_opt <- bc$x[which.max(bc$y)]
+cat("Lambda Box-Cox sugerido:", lambda_opt, "\n")
+
+# Aplica a transformação Box-Cox
+dfanv$massa_seca_bc <- if (abs(lambda_opt) < 1e-6) {
+  log(dfanv$massa_seca_pos)
+} else {
+  (dfanv$massa_seca_pos^lambda_opt - 1) / lambda_opt
+}
+
+detach("package:MASS", unload = TRUE)
+
+# ---------------------------
+# 3) ANAVA fatorial em DBC (ExpDes.pt) com variável transformada
+# ---------------------------
+library(ExpDes.pt)
+res_bc <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$massa_seca_bc,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 4) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+# ---------------------------
+aov_fit_bc <- aov(massa_seca_bc ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+resid_aov  <- residuals(aov_fit_bc)
+fitted_aov <- fitted(aov_fit_bc)
+
+# ---------------------------
+# 5) Testes de Normalidade dos Resíduos
+# ---------------------------
+shapiro_out <- shapiro.test(resid_aov)
+
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 6) Testes de Homocedasticidade
+# ---------------------------
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$massa_seca_bc ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+bartlett_p <- bartlett.test(dfanv$massa_seca_bc ~ grp)$p.value
+
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit_bc)$p.value
+}
+
+# ---------------------------
+# 7) Painel de gráficos com resíduos
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados (Box-Cox)")
+abline(h = 0, lty = 2)
+
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos (Box-Cox)", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos (Box-Cox)", 
+     xlab = "Resíduo")
+
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco (Box-Cox)",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+# ---------------------------
+# 8) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida (dados Box-Cox) ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
+
+\newpage
+
+### ANOVAS e testes de média - Variável *incidência Erwinia*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, incidencia_erwinia) %>% 
+  filter(!is.na(incidencia_erwinia)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$incidencia_erwinia,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(incidencia_erwinia ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$incidencia_erwinia ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$incidencia_erwinia ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
+\newpage
+
+### ANOVAS e testes de média - Variável *incidência Alternaria*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, incidencia_alternaria) %>% 
+  filter(!is.na(incidencia_alternaria)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$incidencia_alternaria,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(incidencia_alternaria ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$incidencia_alternaria ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$incidencia_alternaria ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
+\newpage
+
+### ANOVAS e testes de média - Variável *severidade Alternaria*.
+
+```{r}
+
+options(width = 250)
+
+# ---------------------------
+# 1) Preparação 
+# ---------------------------
+dfanv <- dt %>% 
+  select(Cobertura, Tricoderma, Bloco, severidade_alternaria) %>% 
+  filter(!is.na(severidade_alternaria)) 
+
+
+# ---------------------------
+# 2) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$severidade_alternaria,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 3) Mesma ANAVA via aov() para extrair resíduos e valores ajustados
+#    (modelo fatorial com blocos: DBC)
+# ---------------------------
+aov_fit <- aov(severidade_alternaria ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+# Resíduos e ajustados
+resid_aov  <- residuals(aov_fit)
+fitted_aov <- fitted(aov_fit)
+
+# ---------------------------
+# 4) Testes de Normalidade dos Resíduos
+# ---------------------------
+# Shapiro-Wilk (recomendado para n <= ~5000)
+shapiro_out <- shapiro.test(resid_aov)
+
+# Anderson-Darling (opcional, requer nortest)
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 5) Testes de Homocedasticidade
+# ---------------------------
+# Grupos = combinações de fatores (útil para checar variâncias entre tratamentos)
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+# Levene (robusto a desvios de normalidade) - usa mediana como centro
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$severidade_alternaria ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+# Bartlett (mais poderoso se normalidade for válida)
+bartlett_p <- bartlett.test(dfanv$severidade_alternaria ~ grp)$p.value
+
+# Breusch-Pagan (heteroscedasticidade geral vs ajustados)
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit)$p.value
+}
+
+# ---------------------------
+# 6) Painel de gráficos com resíduos por fator
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+# Resíduos vs Ajustados
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados")
+abline(h = 0, lty = 2)
+
+# QQ-plot
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+# Histograma dos resíduos (geral)
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos", 
+     xlab = "Resíduo")
+
+# Boxplot dos resíduos por Bloco
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+
+# ---------------------------
+# 7) Resumo dos testes (p-valores) e interpretação breve
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+# ---------------------------
+# 8) O que fazer se os pressupostos falharem? (snippets úteis)
+# ---------------------------
+
+# (A) Transformação Box-Cox (se normalidade/variâncias falharem)
+# Requer MASS; avalie lambda e re-ajuste a ANAVA
+if (FALSE) {
+  library(MASS)
+  bc <- boxcox(aov_fit)             # inspecione o gráfico
+  lambda_opt <- bc$x[which.max(bc$y)]
+  cat("Lambda Box-Cox sugerido:", lambda_opt, "\n")
+  y_bc <- if (abs(lambda_opt) < 1e-6) log(dfanv$altura) else (dfanv$altura^lambda_opt - 1)/lambda_opt
+  aov_fit_bc <- aov(y_bc ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+  summary(aov_fit_bc)
+}
+
+
+```
+
+#### Repetindo - Variável *severidade Alternaria* com transformação.
+
+Normalidade de resíduos estava tudo certo, porém, havia diferença entre as variâncias. Tranformei por Box-Cox para verificar se iria conseguir bons resultados que conserva a variabilidade dos dados, logo, infelizmente os resultados de testes de homogeneida de variâncias são insatisfatórios. 
+
+Alternativa:
+
+- Limpar os dados exluindo extremos.
+- Usar metodologia não paramétrica (tipo teste de Kruskal Wallis).
+
+```{r}
+# ---------------------------
+# 1) Preparação
+# ---------------------------
+
+library(dplyr)
+dfanv <- dt %>% 
+  dplyr::select(Cobertura, Tricoderma, Bloco, severidade_alternaria) %>% 
+  dplyr::filter(!is.na(severidade_alternaria))
+
+# ---------------------------
+# 2) Garantir resposta positiva e aplicar Box-Cox
+# ---------------------------
+library(MASS)
+
+if (any(dfanv$severidade_alternaria <= 0)) {
+  min_val <- min(dfanv$severidade_alternaria, na.rm = TRUE)
+  dfanv$severidade_pos <- dfanv$severidade_alternaria + abs(min_val) + 1e-6
+} else {
+  dfanv$severidade_pos <- dfanv$severidade_alternaria
+}
+
+aov_fit <- aov(severidade_pos ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+
+bc <- MASS::boxcox(aov_fit, lambda = seq(-2, 2, 0.1))   
+lambda_opt <- bc$x[which.max(bc$y)]
+cat("Lambda Box-Cox sugerido:", lambda_opt, "\n")
+
+if (abs(lambda_opt) < 1e-6) {
+  dfanv$severidade_alternaria_bc <- log(dfanv$severidade_pos)
+} else {
+  dfanv$severidade_alternaria_bc <- (dfanv$severidade_pos^lambda_opt - 1) / lambda_opt
+}
+
+detach("package:MASS", unload = TRUE)
+
+# ---------------------------
+# 3) ANAVA fatorial em DBC (ExpDes.pt)
+# ---------------------------
+library(ExpDes.pt)
+res_bc <- psub2.dbc(
+  dfanv$Cobertura,
+  dfanv$Tricoderma,
+  dfanv$Bloco,
+  dfanv$severidade_alternaria_bc,
+  quali = c(TRUE, TRUE),
+  mcomp = "tukey",
+  fac.names = c("Cobertura", "Tricoderma"),
+  sigT = 0.05,
+  sigF = 0.05,
+  unfold = NULL
+)
+
+# ---------------------------
+# 4) ANAVA via aov() para extrair resíduos
+# ---------------------------
+aov_fit_bc <- aov(severidade_alternaria_bc ~ Cobertura*Tricoderma + Bloco, data = dfanv)
+resid_aov  <- residuals(aov_fit_bc)
+fitted_aov <- fitted(aov_fit_bc)
+
+# ---------------------------
+# 5) Testes de Normalidade
+# ---------------------------
+shapiro_out <- shapiro.test(resid_aov)
+
+ad_p <- NA_real_
+if (requireNamespace("nortest", quietly = TRUE)) {
+  ad_p <- nortest::ad.test(resid_aov)$p.value
+}
+
+# ---------------------------
+# 6) Testes de Homocedasticidade
+# ---------------------------
+grp <- interaction(dfanv$Cobertura, dfanv$Tricoderma, drop = TRUE)
+
+levene_p <- NA_real_
+if (requireNamespace("car", quietly = TRUE)) {
+  levene_p <- car::leveneTest(dfanv$severidade_alternaria_bc ~ grp, center = median)$`Pr(>F)`[1]
+}
+
+bartlett_p <- bartlett.test(dfanv$severidade_alternaria_bc ~ grp)$p.value
+
+bp_p <- NA_real_
+if (requireNamespace("lmtest", quietly = TRUE)) {
+  bp_p <- lmtest::bptest(aov_fit_bc)$p.value
+}
+
+# ---------------------------
+# 7) Gráficos de diagnóstico
+# ---------------------------
+op <- par(no.readonly = TRUE)
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+plot(fitted_aov, resid_aov,
+     xlab = "Valores ajustados",
+     ylab = "Resíduos",
+     main = "Resíduos vs Ajustados (Box-Cox)")
+abline(h = 0, lty = 2)
+
+qqnorm(resid_aov, 
+       main = "QQ-plot dos resíduos (Box-Cox)", 
+       xlab = "Quantil teórico", ylab = "Quantil amostral")
+qqline(resid_aov, col = 1)
+
+hist(resid_aov, breaks = "FD", 
+     main = "Histograma dos resíduos (Box-Cox)", 
+     xlab = "Resíduo")
+
+boxplot(resid_aov ~ dfanv$Bloco,
+        main = "Resíduos por Bloco (Box-Cox)",
+        ylab = "Resíduos", xlab = "Bloco")
+
+par(op)
+
+# ---------------------------
+# 8) Resumo dos testes
+# ---------------------------
+diag_tbl <- data.frame(
+  teste = c("Shapiro-Wilk (normalidade)",
+            if (!is.na(ad_p)) "Anderson-Darling (normalidade)" else NULL,
+            "Levene (homoced.)",
+            "Bartlett (homoced.)",
+            "Breusch-Pagan (homoced. global)"),
+  p_value = signif(c(shapiro_out$p.value,
+                     if (!is.na(ad_p)) ad_p else NULL,
+                     levene_p,
+                     bartlett_p,
+                     bp_p), 4)
+)
+print(diag_tbl, row.names = FALSE)
+
+cat("\n--- Interpretação rápida (dados Box-Cox) ---\n")
+cat(sprintf("• Normalidade (Shapiro): p = %.4f -> %s\n",
+            shapiro_out$p.value,
+            if (shapiro_out$p.value < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+if (!is.na(ad_p)) {
+  cat(sprintf("• Normalidade (A-D): p = %.4f -> %s\n",
+              ad_p,
+              if (ad_p < 0.05) "evidência de não-normalidade" else "sem evidência de desvio sério"))
+}
+if (!is.na(levene_p)) {
+  cat(sprintf("• Homocedasticidade (Levene): p = %.4f -> %s\n",
+              levene_p,
+              if (levene_p < 0.05) "variâncias desiguais (heterocedasticidade)" else "variâncias semelhantes (homoced.)"))
+}
+cat(sprintf("• Homocedasticidade (Bartlett): p = %.4f -> %s\n",
+            bartlett_p,
+            if (bartlett_p < 0.05) "variâncias desiguais (heteroced.) — válido se normalidade ok" else "variâncias semelhantes (homoced.)"))
+if (!is.na(bp_p)) {
+  cat(sprintf("• Breusch-Pagan: p = %.4f -> %s\n",
+              bp_p,
+              if (bp_p < 0.05) "heterocedasticidade em função dos ajustados" else "sem evidência de heterocedasticidade geral"))
+}
+
+```
+
